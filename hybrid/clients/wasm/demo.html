@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hybrid License System - WASM Client Demo</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      min-height: 100vh;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      color: white;
+      margin-bottom: 30px;
+    }
+
+    header h1 {
+      font-size: 32px;
+      margin-bottom: 10px;
+    }
+
+    header p {
+      font-size: 16px;
+      opacity: 0.9;
+    }
+
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 30px;
+      margin-bottom: 20px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+    }
+
+    .card h2 {
+      font-size: 20px;
+      margin-bottom: 20px;
+      color: #333;
+    }
+
+    .form-group {
+      margin-bottom: 15px;
+    }
+
+    .form-group label {
+      display: block;
+      margin-bottom: 5px;
+      color: #555;
+      font-weight: 500;
+    }
+
+    .form-group input,
+    .form-group textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+    }
+
+    .form-group input:focus,
+    .form-group textarea:focus {
+      outline: none;
+      border-color: #667eea;
+      box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+    }
+
+    .btn {
+      background: #667eea;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      transition: background 0.3s;
+    }
+
+    .btn:hover {
+      background: #5568d3;
+    }
+
+    .btn:disabled {
+      background: #ccc;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: #6c757d;
+    }
+
+    .btn-secondary:hover {
+      background: #5a6268;
+    }
+
+    .result {
+      margin-top: 20px;
+      padding: 15px;
+      border-radius: 6px;
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .result.success {
+      background: #d4edda;
+      border: 1px solid #c3e6cb;
+      color: #155724;
+    }
+
+    .result.error {
+      background: #f8d7da;
+      border: 1px solid #f5c6cb;
+      color: #721c24;
+    }
+
+    .result.info {
+      background: #d1ecf1;
+      border: 1px solid #bee5eb;
+      color: #0c5460;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-left: 10px;
+    }
+
+    .status-badge.healthy {
+      background: #d4edda;
+      color: #155724;
+    }
+
+    .status-badge.unhealthy {
+      background: #f8d7da;
+      color: #721c24;
+    }
+
+    .demo-accounts {
+      margin-top: 15px;
+      padding: 15px;
+      background: #f8f9fa;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    .demo-accounts h3 {
+      font-size: 14px;
+      margin-bottom: 10px;
+      color: #333;
+    }
+
+    .demo-accounts ul {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    .demo-accounts li {
+      margin-bottom: 5px;
+      color: #666;
+    }
+
+    .demo-accounts code {
+      background: white;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Courier New', monospace;
+      color: #e83e8c;
+    }
+
+    .version-info {
+      text-align: center;
+      color: white;
+      opacity: 0.8;
+      margin-top: 30px;
+      font-size: 14px;
+    }
+
+    .loading {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-radius: 50%;
+      border-top-color: white;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>🚀 Hybrid License System</h1>
+      <p>WebAssembly Client Demo - Nim compiled to WASM</p>
+    </header>
+
+    <!-- Health Check -->
+    <div class="card">
+      <h2>🏥 System Health</h2>
+      <button class="btn btn-secondary" onclick="checkHealth()">Check Health</button>
+      <div id="healthResult"></div>
+    </div>
+
+    <!-- Activate License -->
+    <div class="card">
+      <h2>🔐 Activate License</h2>
+      <div class="form-group">
+        <label for="activateEmail">Email</label>
+        <input type="email" id="activateEmail" placeholder="user@example.com" value="premium@example.com">
+      </div>
+      <div class="form-group">
+        <label for="activatePassword">Password</label>
+        <input type="password" id="activatePassword" placeholder="password" value="password123">
+      </div>
+      <div class="form-group">
+        <label for="activateClientId">Client ID</label>
+        <input type="text" id="activateClientId" placeholder="my-browser-001" value="wasm-demo-001">
+      </div>
+      <button class="btn" onclick="activateLicense()">Activate</button>
+      <div id="activateResult"></div>
+
+      <div class="demo-accounts">
+        <h3>📋 Demo Accounts</h3>
+        <ul>
+          <li>Free: <code>free@example.com</code> / <code>password123</code></li>
+          <li>Premium: <code>premium@example.com</code> / <code>password123</code></li>
+          <li>Enterprise: <code>enterprise@example.com</code> / <code>password123</code></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Validate License -->
+    <div class="card">
+      <h2>✅ Validate License</h2>
+      <p style="margin-bottom: 15px; color: #666; font-size: 14px;">
+        Validates the currently stored activation key
+      </p>
+      <button class="btn" onclick="validateLicense()">Validate</button>
+      <div id="validateResult"></div>
+    </div>
+
+    <!-- Echo Service -->
+    <div class="card">
+      <h2>🔊 Echo Service</h2>
+      <p style="margin-bottom: 15px; color: #666; font-size: 14px;">
+        Test plan-based features (Free: basic, Premium: +reverse, Enterprise: +base64)
+      </p>
+      <div class="form-group">
+        <label for="echoMessage">Message</label>
+        <textarea id="echoMessage" rows="3" placeholder="Enter message to echo">Hello from WebAssembly!</textarea>
+      </div>
+      <button class="btn" onclick="callEchoService()">Send Echo</button>
+      <div id="echoResult"></div>
+    </div>
+
+    <div class="version-info">
+      <p>WASM Client v<span id="version">1.0.0</span> | API: <span id="apiUrl">http://localhost:3000</span></p>
+    </div>
+  </div>
+
+  <!-- Load WASM Module -->
+  <script src="dist/license_client.js"></script>
+  <script src="src/wrapper.js"></script>
+
+  <script>
+    let client;
+
+    // Initialize WASM module
+    Module.onRuntimeInitialized = function() {
+      client = new HybridLicenseClient(Module);
+      client.initialize({ apiUrl: 'http://localhost:3000' });
+
+      document.getElementById('version').textContent = client.getVersion();
+      document.getElementById('apiUrl').textContent = client.getApiUrl();
+
+      console.log('WASM Client initialized successfully');
+    };
+
+    function showResult(elementId, message, type = 'info') {
+      const element = document.getElementById(elementId);
+      element.innerHTML = `<div class="result ${type}">${message}</div>`;
+    }
+
+    function showLoading(elementId) {
+      const element = document.getElementById(elementId);
+      element.innerHTML = '<div class="loading"></div>';
+    }
+
+    async function checkHealth() {
+      showLoading('healthResult');
+      try {
+        const result = await client.healthCheck();
+        const status = result.status === 'healthy' ? 'healthy' : 'unhealthy';
+        const badge = `<span class="status-badge ${status}">${result.status}</span>`;
+        const message = `
+Service: ${result.service} ${badge}
+Version: ${result.version}
+Uptime: ${result.uptime ? result.uptime.toFixed(2) + 's' : 'N/A'}
+Timestamp: ${result.timestamp || new Date().toISOString()}
+        `.trim();
+        showResult('healthResult', message, 'success');
+      } catch (error) {
+        showResult('healthResult', `Error: ${error.message}`, 'error');
+      }
+    }
+
+    async function activateLicense() {
+      const email = document.getElementById('activateEmail').value;
+      const password = document.getElementById('activatePassword').value;
+      const clientId = document.getElementById('activateClientId').value;
+
+      if (!email || !password || !clientId) {
+        showResult('activateResult', 'Please fill in all fields', 'error');
+        return;
+      }
+
+      showLoading('activateResult');
+      try {
+        const result = await client.activate(email, password, clientId);
+        const message = `
+✅ License Activated Successfully!
+
+Email: ${result.data.email}
+User ID: ${result.data.user_id}
+Plan: ${result.data.plan}
+License ID: ${result.data.license_id}
+Client ID: ${result.data.client_id}
+Activated At: ${new Date(result.data.activated_at).toLocaleString()}
+
+Activation key has been stored in memory.
+        `.trim();
+        showResult('activateResult', message, 'success');
+      } catch (error) {
+        showResult('activateResult', `❌ Activation Failed\n\n${error.message}`, 'error');
+      }
+    }
+
+    async function validateLicense() {
+      showLoading('validateResult');
+      try {
+        const result = await client.validate();
+        const limits = result.data.limits;
+        const features = result.data.features || [];
+
+        let featureList = '';
+        if (features.length > 0) {
+          featureList = '\n\nFeatures:\n' + features.map(f =>
+            `${f.enabled ? '✅' : '❌'} ${f.name}`
+          ).join('\n');
+        }
+
+        const message = `
+✅ License is Valid!
+
+User: ${result.data.user.email}
+Plan: ${result.data.user.plan}
+
+Plan Limits:
+- Max Licenses: ${limits.max_licenses === 999999 ? 'Unlimited' : limits.max_licenses}
+- API Rate Limit: ${limits.api_rate_limit} req/min
+- Support Level: ${limits.support_level}${featureList}
+
+Timestamp: ${result.timestamp}
+        `.trim();
+        showResult('validateResult', message, 'success');
+      } catch (error) {
+        showResult('validateResult', `❌ Validation Failed\n\n${error.message}\n\nHint: Activate a license first`, 'error');
+      }
+    }
+
+    async function callEchoService() {
+      const message = document.getElementById('echoMessage').value;
+
+      if (!message) {
+        showResult('echoResult', 'Please enter a message', 'error');
+        return;
+      }
+
+      showLoading('echoResult');
+      try {
+        const result = await client.echo(message);
+        const data = result.data;
+
+        let response = `
+📨 Echo Response:
+
+Original: ${data.original}
+Echoed: ${data.echo}
+Uppercase: ${data.uppercase}`;
+
+        if (data.premium_feature) {
+          response += `\n⭐ Reversed: ${data.premium_feature}`;
+        }
+
+        if (data.enterprise_feature) {
+          response += `\n💎 Base64: ${data.enterprise_feature}`;
+        }
+
+        response += `\n\nPlan: ${data.plan}
+User: ${data.user_id}`;
+
+        showResult('echoResult', response.trim(), 'success');
+      } catch (error) {
+        showResult('echoResult', `❌ Echo Service Failed\n\n${error.message}\n\nHint: Activate a license first`, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

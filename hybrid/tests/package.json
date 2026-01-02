@@ -1,0 +1,45 @@
+{
+  "name": "hybrid-license-system-tests",
+  "version": "0.0.1",
+  "description": "Integration and E2E tests for Hybrid License System",
+  "main": "index.js",
+  "scripts": {
+    "test": "jest --runInBand",
+    "test:integration": "jest --runInBand integration/",
+    "test:e2e": "jest --runInBand e2e/",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage --runInBand"
+  },
+  "keywords": [
+    "testing",
+    "integration",
+    "e2e",
+    "hybrid",
+    "license"
+  ],
+  "author": "GodsGolemInc",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/jest": "^29.5.0",
+    "jest": "^29.7.0",
+    "supertest": "^6.3.3",
+    "axios": "^1.6.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^9.2.2"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "testTimeout": 30000,
+    "coverageDirectory": "coverage",
+    "collectCoverageFrom": [
+      "../api-gateway/src/**/*.js",
+      "../admin-service/src/**/*.js",
+      "!**/node_modules/**"
+    ],
+    "testMatch": [
+      "**/__tests__/**/*.js",
+      "**/?(*.)+(spec|test).js"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "license-server-mock",
+  "version": "1.0.0",
+  "description": "Mock License Server for Security Testing",
+  "main": "src/mock-server.js",
+  "scripts": {
+    "start": "node src/mock-server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "bcrypt": "^5.1.1"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "auth-service-standalone",
+  "version": "0.0.1",
+  "description": "Auth Service - JavaScript standalone version for testing",
+  "main": "src/standalone.js",
+  "scripts": {
+    "start": "node src/standalone.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "better-sqlite3": "^9.2.2"
+  }
+}

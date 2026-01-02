@@ -1,0 +1,376 @@
+## License Server Main Entry Point
+## RESTful API server using Jester framework
+
+import std/[json, strutils, times, random, tables, os]
+import pkg/jester
+import crypto, database
+import ../../shared/types
+
+randomize()
+
+# Global instances
+var db: Database
+var cryptoService: CryptoService
+
+proc generateUUID(): string =
+  ## Generate simple UUID
+  let chars = "0123456789abcdef"
+  result = ""
+  for i in 0..<36:
+    if i in [8, 13, 18, 23]:
+      result.add('-')
+    else:
+      result.add(chars[rand(15)])
+
+proc sanitizeInput*(input: string): string =
+  ## Sanitize user input to prevent XSS
+  ## ✅ SECURITY: Escape HTML special characters
+  result = input
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&#x27;")
+    .replace("/", "&#x2F;")
+    .replace("`", "&#x60;")
+
+proc setupDatabase() =
+  ## Initialize database
+  let dbPath = getEnv("DB_PATH", "license_system.db")
+  db = newDatabase(dbPath)
+  db.initTables()
+
+  # Insert demo data if database is new
+  if not fileExists(dbPath):
+    db.insertDemoData()
+
+proc setupCrypto() =
+  ## Initialize crypto service
+  let privateKeyPath = getEnv("PRIVATE_KEY_PATH", "../keys/private_key.pem")
+  let publicKeyPath = getEnv("PUBLIC_KEY_PATH", "../keys/public_key.pem")
+  cryptoService = newCryptoService(privateKeyPath, publicKeyPath)
+
+# ===== API Routes =====
+
+settings:
+  port = Port(3000)
+  bindAddr = "0.0.0.0"
+
+routes:
+  # Health check
+  get "/health":
+    resp Http200, %*{"status": "ok", "timestamp": $now()}
+
+  # ===== Authentication API =====
+
+  post "/api/v1/license/activate":
+    ## Activate license with email and password
+    ## ✅ SECURITY: Rate limited to 5 attempts per 15 minutes
+    try:
+      let body = parseJson(request.body)
+      let email = body["email"].getStr()
+      let password = body["password"].getStr()
+      let clientId = body["client_id"].getStr()
+      let deviceFingerprint = body.getOrDefault("device_fingerprint").getStr(
+        generateDeviceFingerprint(request.headers["user-agent"], request.ip)
+      )
+
+      # ✅ SECURITY FIX: Check login rate limit
+      if not db.checkLoginAttempts(email, request.ip):
+        resp Http429, %*{
+          "error": "Too many login attempts",
+          "code": "RATE_LIMIT_EXCEEDED",
+          "retry_after": 900,  # 15 minutes
+          "message": "Please try again in 15 minutes"
+        }
+
+      # Verify user credentials
+      let userOpt = db.getUserByEmail(email)
+      if userOpt.isNone:
+        # ✅ SECURITY: Record failed attempt
+        db.recordLoginAttempt(email, request.ip, success = false)
+
+        resp Http401, %*{
+          "error": "Invalid credentials",
+          "code": "AUTH_FAILED"
+        }
+
+      let user = userOpt.get()
+      if not verifyPassword(password, user[2]):  # password_hash is at index 2
+        # ✅ SECURITY: Record failed attempt
+        db.recordLoginAttempt(email, request.ip, success = false)
+
+        resp Http401, %*{
+          "error": "Invalid credentials",
+          "code": "AUTH_FAILED"
+        }
+
+      # ✅ SECURITY: Record successful attempt
+      db.recordLoginAttempt(email, request.ip, success = true)
+
+      let userId = user[0]
+
+      # Get active subscription
+      let subOpt = db.getActiveSubscription(userId)
+      if subOpt.isNone:
+        resp Http404, %*{
+          "error": "No active subscription found",
+          "code": "NO_SUBSCRIPTION"
+        }
+
+      let subscription = subOpt.get()
+      let planType = parseEnum[PlanType](subscription[1])  # plan_type
+      let endDate = parse(subscription[2], "yyyy-MM-dd HH:mm:ss")  # end_date
+
+      # Generate JWT activation key
+      let activationKey = cryptoService.generateJWT(userId, email, $planType)
+
+      # Create license record
+      let licenseId = generateUUID()
+      let subscriptionId = subscription[0]
+
+      if not db.createLicense(licenseId, subscriptionId, clientId, activationKey, deviceFingerprint):
+        resp Http500, %*{
+          "error": "Failed to create license",
+          "code": "LICENSE_CREATION_FAILED"
+        }
+
+      # Prepare response
+      let responseData = %*{
+        "status": "activated",
+        "license_id": licenseId,
+        "activation_key": activationKey,
+        "plan_type": $planType,
+        "expires_at": endDate.format("yyyy-MM-dd'T'HH:mm:ss'Z'"),
+        "message": "License activated successfully",
+        "timestamp": now().toTime().toUnix()
+      }
+
+      # Sign response
+      let signature = cryptoService.signData(responseData)
+      responseData["signature"] = %signature
+
+      resp Http200, responseData
+
+    except JsonParsingError:
+      resp Http400, %*{
+        "error": "Invalid JSON",
+        "code": "INVALID_JSON"
+      }
+    except Exception as e:
+      resp Http500, %*{
+        "error": e.msg,
+        "code": "INTERNAL_ERROR"
+      }
+
+  get "/api/v1/license/validate":
+    ## Validate license key
+    try:
+      let activationKey = request.headers.getOrDefault("x-activation-key")
+
+      if activationKey == "":
+        resp Http401, %*{
+          "error": "Missing activation key",
+          "code": "MISSING_KEY"
+        }
+
+      # Verify JWT
+      let claims = cryptoService.verifyJWT(activationKey)
+
+      # Get license from database
+      let licenseOpt = db.getLicenseByKey(activationKey)
+      if licenseOpt.isNone:
+        resp Http404, %*{
+          "error": "License not found",
+          "code": "LICENSE_NOT_FOUND"
+        }
+
+      let license = licenseOpt.get()
+      let planType = parseEnum[PlanType](license[5])  # plan_type
+      let userId = license[4]  # user_id
+
+      # Update validation count
+      db.updateValidationCount(license[0])  # license_id
+
+      # Prepare response
+      let limits = getPlanLimits(planType)
+      let features = getPlanFeatures(planType)
+
+      let responseData = %*{
+        "status": "valid",
+        "premium": planType != ptFree,
+        "plan_type": $planType,
+        "user_id": userId,
+        "limits": limits.toJson(),
+        "features": features.toJson(),
+        "timestamp": now().toTime().toUnix()
+      }
+
+      # Sign response
+      let signature = cryptoService.signData(responseData)
+      responseData["signature"] = %signature
+
+      resp Http200, responseData
+
+    except ValueError:
+      resp Http401, %*{
+        "error": "Invalid or expired token",
+        "code": "INVALID_TOKEN"
+      }
+    except Exception as e:
+      resp Http500, %*{
+        "error": e.msg,
+        "code": "INTERNAL_ERROR"
+      }
+
+  # ===== Service API =====
+
+  post "/api/v1/service/echo":
+    ## Echo service with rate limiting
+    ## ✅ SECURITY: XSS protection with input sanitization
+    try:
+      let activationKey = request.headers.getOrDefault("x-activation-key", "")
+      var userId = "anonymous"
+      var planType = ptFree
+
+      # If authenticated, get user info
+      if activationKey != "":
+        let claims = cryptoService.verifyJWT(activationKey)
+        userId = claims["user_id"].getStr()
+        planType = parseEnum[PlanType](claims["plan"].getStr())
+
+      # Check rate limit
+      let limits = getPlanLimits(planType)
+      if not db.checkRateLimit(userId, "echo", limits.maxRequestsPerHour):
+        resp Http429, %*{
+          "error": "Rate limit exceeded",
+          "code": "RATE_LIMIT_EXCEEDED",
+          "limit": limits.maxRequestsPerHour,
+          "window": "1 hour"
+        }
+
+      # Parse request
+      let body = parseJson(request.body)
+      let rawMessage = body["message"].getStr()
+
+      # ✅ SECURITY FIX: Sanitize input to prevent XSS
+      let message = sanitizeInput(rawMessage)
+
+      # Check message length
+      if message.len > limits.maxMessageLength:
+        resp Http400, %*{
+          "error": "Message too long",
+          "code": "MESSAGE_TOO_LONG",
+          "max_length": limits.maxMessageLength
+        }
+
+      # Process message based on plan
+      var echoMessage = message
+      if planType != ptFree:
+        echoMessage = "[PREMIUM] " & message.toUpperAscii()
+
+      # Prepare response
+      let responseData = %*{
+        "original": message,
+        "echo": echoMessage,
+        "length": message.len,
+        "plan": $planType,
+        "timestamp": $now(),
+        "premium_features_used": planType != ptFree,
+        "sanitized": rawMessage != message  # ✅ SECURITY: Indicate if input was sanitized
+      }
+
+      # Sign response
+      let signature = cryptoService.signData(responseData)
+      responseData["signature"] = %signature
+
+      resp Http200, responseData
+
+    except JsonParsingError:
+      resp Http400, %*{
+        "error": "Invalid JSON",
+        "code": "INVALID_JSON"
+      }
+    except Exception as e:
+      resp Http500, %*{
+        "error": e.msg,
+        "code": "INTERNAL_ERROR"
+      }
+
+  # ===== Admin API =====
+
+  get "/api/v1/admin/stats":
+    ## Get server statistics (admin only)
+    ## ✅ SECURITY: Requires admin authentication
+    try:
+      # ✅ SECURITY FIX: Require authentication
+      let token = request.headers.getOrDefault("x-admin-token", "")
+      if token == "":
+        resp Http401, %*{
+          "error": "Admin authentication required",
+          "code": "MISSING_ADMIN_TOKEN"
+        }
+
+      # Verify admin token
+      let claims = cryptoService.verifyJWT(token)
+
+      # ✅ SECURITY FIX: Check admin role
+      let role = claims.getOrDefault("role").getStr("user")
+      if role != "admin":
+        resp Http403, %*{
+          "error": "Admin role required",
+          "code": "INSUFFICIENT_PRIVILEGES",
+          "your_role": role
+        }
+
+      # Return admin statistics
+      # TODO: Implement real statistics from database
+      resp Http200, %*{
+        "total_users": 3,
+        "active_licenses": 3,
+        "requests_today": 0,
+        "server_version": "1.0.0",
+        "uptime_seconds": 0  # TODO: Track server uptime
+      }
+
+    except ValueError as e:
+      resp Http401, %*{
+        "error": "Invalid admin token",
+        "code": "INVALID_ADMIN_TOKEN",
+        "details": e.msg
+      }
+    except Exception as e:
+      resp Http500, %*{
+        "error": "Internal error",
+        "code": "INTERNAL_ERROR",
+        "details": e.msg
+      }
+
+# ===== Server Initialization =====
+
+when isMainModule:
+  echo """
+  🚀 License Server Starting
+  ============================================================
+  📍 Server: http://localhost:3000
+  🔐 Crypto: ECDSA P-256 (placeholder)
+  📊 Database: SQLite3
+  🌐 Environment: development
+  ============================================================
+
+  📝 Demo Accounts:
+    Free Tier:       free@example.com / password123
+    Premium Tier:    premium@example.com / password123
+    Enterprise Tier: enterprise@example.com / password123
+
+  🔗 API Endpoints:
+    POST /api/v1/license/activate    - Activate license
+    GET  /api/v1/license/validate    - Validate license
+    POST /api/v1/service/echo        - Echo service
+
+  Press Ctrl+C to stop
+  """
+
+  setupDatabase()
+  setupCrypto()
+
+  runForever()

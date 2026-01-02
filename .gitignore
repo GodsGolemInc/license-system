@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+nimcache/
+
+# Build outputs
+*.db
+*.sqlite
+bin/
+dist/
+build/
+
+# Environment
+.env
+.env.local
+*.pem
+!keys/*.pem.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Coverage
+coverage/
+.nyc_output/
+*.lcov
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test artifacts
+tests/*.sqlite
+tests/test-*.sqlite
+
+# OS files
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+
+# Debug symbols
+*.dSYM/

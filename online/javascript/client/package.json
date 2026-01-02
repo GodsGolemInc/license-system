@@ -1,0 +1,26 @@
+{
+  "name": "license-client",
+  "version": "1.0.0",
+  "description": "Echo Service Client with License Authentication",
+  "main": "src/client.js",
+  "scripts": {
+    "start": "node src/client.js",
+    "activate": "node src/client.js activate",
+    "echo": "node src/client.js echo"
+  },
+  "keywords": [
+    "license",
+    "client",
+    "echo-service",
+    "ecdsa"
+  ],
+  "author": "License System Team",
+  "license": "MIT",
+  "dependencies": {
+    "axios": "^1.6.2",
+    "jsonwebtoken": "^9.0.2",
+    "dotenv": "^16.3.1",
+    "chalk": "^4.1.2",
+    "readline-sync": "^1.4.10"
+  }
+}
